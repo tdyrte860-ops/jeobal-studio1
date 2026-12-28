@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#243e36">
+  <title>제없알 거래 수첩</title>
+  <link rel="icon" href="assets/game-icon.png">
+  <link rel="stylesheet" href="style.css">
+  <script src="prices-data.js" defer></script>
+  <script src="guide-data.js" defer></script>
+  <script src="app.js" defer></script>
+  <script src="calculator.js" defer></script>
+</head>
+<body>
+  <header class="header">
+    <div class="header-inner">
+      <a class="wordmark" href="#trade"><span class="seal">J</span><span>제없알 거래 수첩<small>UNTITLED RPG</small></span></a>
+      <nav aria-label="메뉴">
+        <a href="#trade" data-page="trade">거래 비교</a>
+        <a href="#market" data-page="market">시세 목록</a>
+        <a href="catalog.html">획득 도감</a>
+        <a href="#calculator" data-page="calculator">강화 계산기</a>
+      </nav>
+      <a class="community" href="https://discord.gg/untitledrpgtrade" target="_blank" rel="noopener">디스코드 ↗</a>
+    </div>
+  </header>
+  <main>
+    <section class="cover">
+      <div class="cover-image" aria-label="로블록스 UNTITLED RPG 게임 이미지" role="img"></div>
+      <div class="cover-copy"><span class="edition">UNTITLED RPG · 거래 도구</span>
+        <h1>제없알 거래 수첩</h1>
+        <p>아이템 시세를 확인하고, 거래 전 가치를 비교해 보세요.</p>
+      </div>
+    </section>
+    <div class="data-line"><span><i></i> <b id="count">시세 자료 준비 중</b></span><span id="updated"></span></div>
+    <section id="trade" class="page">
+      <div class="heading"><div><span class="chapter">01 / TRADE</span><h2>거래 비교</h2></div><button id="clear" class="text-button">전체 지우기</button></div>
+      <div class="offers">
+        <article class="offer"><div class="offer-title"><span class="number">A</span><h3>내가 주는 것</h3></div><div id="give-list" class="offer-list"></div><div class="sum">합계 <strong id="give-total">0 강방</strong></div></article>
+        <article class="offer"><div class="offer-title"><span class="number receive">B</span><h3>내가 받는 것</h3></div><div id="receive-list" class="offer-list"></div><div class="sum">합계 <strong id="receive-total">0 강방</strong></div></article>
+      </div>
+      <div class="verdict"><strong id="verdict">거래 대기</strong><span id="difference">아래에서 아이템을 골라 양쪽에 추가하세요.</span></div>
+      <section class="catalog">
+        <div class="heading"><div><span class="chapter">02 / ITEMS</span><h2>아이템 추가</h2></div></div>
+        <div class="picker-tools">
+          <div class="side-toggle" role="group" aria-label="추가할 위치">
+            <button data-side="give" aria-pressed="true">주는 것</button><button data-side="receive" aria-pressed="false">받는 것</button>
+          </div>
+          <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="아이템 이름 또는 초성 검색"></label>
+          <label class="qty-label">수량 <input id="qty" type="number" min="1" max="999999" value="1"></label>
+        </div>
+        <p id="load-error" class="error" hidden>시세 자료를 불러오지 못했습니다. 파일을 다시 열어 주세요.</p>
+        <div id="items" class="item-grid"></div>
+        <p id="no-results" class="empty" hidden>검색 결과가 없습니다.</p>
+        <button id="more" class="more" hidden>더 보기</button>
+      </section>
+    </section>
+    <section id="market" class="page" hidden>
+      <div class="heading"><div><span class="chapter">MARKET</span><h2>시세 목록</h2></div></div>
+      <div class="picker-tools"><label class="search"><span aria-hidden="true">⌕</span><input id="market-search" type="search" placeholder="아이템 이름 또는 초성 검색"></label>
+        <select id="sort" aria-label="정렬"><option value="name">이름순</option><option value="high">높은 시세순</option><option value="low">낮은 시세순</option></select></div>
+      <div id="market-list" class="market-list"></div>
+      <button id="market-more" class="more" hidden>더 보기</button>
+    </section>
+    <section id="calculator" class="page" hidden>
+      <div class="heading"><div><span class="chapter">03 / CALCULATOR</span><h2>강화 계산기</h2></div><span class="calc-sub" id="hdrSub"></span></div>
+      <div class="calc-shell">
+        <div class="calc-tabs" role="tablist">
+          <button data-tab="mana" aria-selected="true">마나</button>
+          <button data-tab="money" aria-selected="false">돈</button>
+          <button data-tab="sword" aria-selected="false">검</button>
+          <button data-tab="table" aria-selected="false">표</button>
+          <button data-tab="setup" aria-selected="false">설정</button>
+        </div>
+
+        <section id="panel-mana">
+          <div class="calc-grid">
+            <div class="calc-col">
+              <div class="card">
+                <h2>마나코어 성장 설정</h2>
+                <div class="grid3">
+                  <div class="field"><label for="cur">현재 레벨</label><input id="cur" type="number" inputmode="numeric" min="1" max="99"></div>
+                  <div class="field"><label for="pct">현재 진행률 (%)</label><input id="pct" type="number" inputmode="decimal" min="0" max="99.99" step="0.1"></div>
+                  <div class="field"><label for="tgt">목표 레벨</label><input id="tgt" type="number" inputmode="numeric" min="2" max="100"></div>
+                </div>
+              </div>
+              <div class="card">
+                <h2><span>보유·구매할 마나템</span><button class="btn sm" id="clearQty">수량 비우기</button></h2>
+                <div class="rowhead"><span>보유</span><span>구매</span></div>
+                <div id="manaRows"></div>
+              </div>
+            </div>
+            <div class="calc-col">
+              <div class="out" id="manaOut"></div>
+              <div class="card">
+                <h2>부족한 경험치 환산 기준</h2>
+                <select id="refSel"></select>
+                <p class="hint" id="refHint"></p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="panel-money" hidden>
+          <div class="calc-grid">
+            <div class="calc-col">
+              <div class="card">
+                <h2>골드 시세</h2>
+                <div class="grid2">
+                  <div class="field"><label for="perM">1m 골드 = ? 강방</label><input id="perM" type="number" inputmode="decimal" min="0" step="0.1"></div>
+                  <div class="field"><label for="goldAmt">환산할 골드</label><input id="goldAmt" type="text" inputmode="text" placeholder="예: 390k"></div>
+                </div>
+                <p class="hint" id="goldHint"></p>
+              </div>
+              <div class="card">
+                <h2><span>돈템 수량</span><button class="btn sm" id="clearMoney">수량 비우기</button></h2>
+                <div class="rowhead"><span>수량</span></div>
+                <div id="moneyRows"></div>
+              </div>
+            </div>
+            <div class="calc-col">
+              <div class="out" id="moneyOut"></div>
+            </div>
+          </div>
+        </section>
+
+        <section id="panel-sword" hidden>
+          <div class="calc-grid">
+            <div class="calc-col">
+              <div class="card">
+                <h2>강화 목표 설정</h2>
+                <div class="grid3">
+                  <div class="field"><label for="swBase">기본 피해량</label><input id="swBase" type="number" inputmode="decimal" min="0" step="1"></div>
+                  <div class="field"><label for="swCur">현재 강</label><input id="swCur" type="number" inputmode="numeric" min="0" max="60"></div>
+                  <div class="field"><label for="swTgt">목표 강</label><input id="swTgt" type="number" inputmode="numeric" min="1" max="60"></div>
+                </div>
+              </div>
+              <div class="card">
+                <h2>강화 하락 방지권</h2>
+                <div class="chips" id="swMode">
+                  <button data-m="none">안 씀</button>
+                  <button data-m="from">특정 강부터</button>
+                  <button data-m="all">항상</button>
+                </div>
+                <div class="grid2">
+                  <div class="field" id="swFromWrap"><label for="swFrom">방지권 사용 시작 단계</label><input id="swFrom" type="number" inputmode="numeric" min="1" max="60"></div>
+                  <div class="field"><label for="swOwn">보유 방지권 (선택 입력)</label><input id="swOwn" type="number" inputmode="numeric" min="0" placeholder="0"></div>
+                </div>
+              </div>
+            </div>
+            <div class="calc-col">
+              <div class="out" id="swOut"></div>
+              <div class="card">
+                <h2>단계별 상세</h2>
+                <div class="scroll">
+                  <table>
+                    <colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"></colgroup>
+                    <thead><tr><th>강</th><th>확률</th><th>데미지</th><th>기대 시도</th></tr></thead>
+                    <tbody id="swBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="panel-table" hidden>
+          <div class="card">
+            <h2>레벨별 필요 경험치</h2>
+            <div class="scroll">
+              <table>
+                <colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"></colgroup>
+                <thead><tr><th>구간</th><th>경험치</th><th id="thRef">기준템</th><th>강방</th></tr></thead>
+                <tbody id="tblBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section id="panel-setup" hidden>
+          <div class="calc-grid">
+            <div class="calc-col">
+              <div class="card">
+                <h2><span>마나템</span><button class="btn sm" id="addMana">+ 추가</button></h2>
+                <div id="manaEdit"></div>
+                <p class="hint">30k · 1.25m · 1b 처럼 줄여 쓸 수 있어. 시세를 비우면 비용에서 빠져.</p>
+              </div>
+              <div class="card">
+                <h2><span>돈템</span><button class="btn sm" id="addMoney">+ 추가</button></h2>
+                <div id="moneyEdit"></div>
+                <p class="hint">보정 100이면 골드 환산가 그대로.</p>
+              </div>
+            </div>
+            <div class="calc-col">
+              <div class="card">
+                <h2>검 수치</h2>
+                <div class="grid2">
+                  <div class="field"><label for="cfgDmg">1강당 데미지 배율</label><input id="cfgDmg" type="number" inputmode="decimal" step="0.01" min="1"></div>
+                  <div class="field"><label for="cfgPb">1강 확률 %</label><input id="cfgPb" type="number" inputmode="decimal" step="0.1" min="0" max="100"></div>
+                  <div class="field"><label for="cfgPr">확률 공비</label><input id="cfgPr" type="number" inputmode="decimal" step="0.001" min="0.01" max="1"></div>
+                  <div class="field"><label for="cfgMax">최대 강</label><input id="cfgMax" type="number" inputmode="numeric" min="1" max="60"></div>
+                </div>
+              </div>
+              <div class="card">
+                <h2>초기화</h2>
+                <p class="hint" style="margin:0 0 10px">저장한 아이템과 입력값을 기본 설정으로 되돌립니다.</p>
+                <button class="btn" id="resetAll">기본값으로 되돌리기</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
+    <p id="market-source" class="source">시세 출처 <a href="https://funsoft.co.kr/rpg/" target="_blank" rel="noopener">Funsoft 커뮤니티 가치표 ↗</a> · 범위의 중간값을 사용합니다. 아이템 정보는 <a href="https://weve.wiki/w/제목 없는 RPG 게임/아이템/전리품" target="_blank" rel="noopener">위브위키</a> 자료를 바탕으로 정리했습니다. 실제 거래가는 달라질 수 있습니다.</p>
+  </main>
+  <dialog id="item-guide" aria-labelledby="guide-title">
+    <div class="guide-head"><div><span id="guide-category" class="chapter"></span><h2 id="guide-title"></h2></div><button id="guide-close" class="text-button" aria-label="닫기">닫기 ×</button></div>
+    <div id="guide-body"></div>
+    <div class="guide-actions"><button id="guide-edit" class="text-button">이름·설명 수정</button><button id="guide-add" class="guide-add">선택한 쪽에 추가</button></div>
+  </dialog>
+  <dialog id="edit-dialog" aria-labelledby="edit-title">
+    <form id="edit-form">
+      <div class="guide-head"><h2 id="edit-title">아이템 수정</h2><button type="button" id="edit-close" class="text-button">닫기 ×</button></div>
+      <p class="edit-note">수정 내용은 이 브라우저에만 저장됩니다. 공개 시세와 다른 방문자의 화면은 바뀌지 않습니다.</p>
+      <label class="edit-field">아이템 이름<input id="edit-name" maxlength="80" required></label>
+      <label class="edit-field">설명<textarea id="edit-description" maxlength="2000" rows="5"></textarea></label>
+      <p id="edit-message" role="status"></p>
+      <div class="guide-actions"><button type="button" id="edit-reset" class="text-button">원래대로</button><button type="submit" class="guide-add">이 브라우저에 저장</button></div>
+    </form>
+  </dialog>
+  <footer><span>비공식 제없알 팬 도구</span><strong>존 제작</strong></footer>
+</body>
+</html>
