@@ -283,66 +283,151 @@ async function saveDraft(reset) {
   $("edit-dialog").close(); renderItems(); renderMarket(); renderOffers(); openGuide(selectedGuide);
 }
 const boardKey = "jeobal-board-v1";
-let boardPosts = [];
+const localBoardKey = "jeobal-board-local-v2";
+let boardPosts = [], localBoardPosts = [], boardLoadSequence = 0;
+const replyDrafts = new Map(), openThreads = new Set();
 try {
-  const savedBoard = JSON.parse(localStorage.getItem(boardKey) || "[]");
-  if (Array.isArray(savedBoard)) boardPosts = savedBoard;
+  const previous = JSON.parse(localStorage.getItem(boardKey) || "[]");
+  const saved = JSON.parse(localStorage.getItem(localBoardKey) || "null");
+  localBoardPosts = Array.isArray(saved) ? saved : (Array.isArray(previous) ? previous.filter(p => typeof p.createdAt === "number" && Number(p.id) > 1000000000000) : []);
 } catch (_) {}
 function saveBoard() {
-  try { localStorage.setItem(boardKey, JSON.stringify(boardPosts)); } catch (_) {}
+  try { localStorage.setItem(localBoardKey, JSON.stringify(localBoardPosts)); } catch (_) {}
+}
+function boardStatus(message, kind = "") {
+  const status = $("board-status");
+  if (status) { status.textContent = message; status.dataset.kind = kind; }
+}
+function normalizeReplies(value) {
+  if (Array.isArray(value)) return value;
+  if (typeof value === "string") {
+    try { const parsed = JSON.parse(value); return Array.isArray(parsed) ? parsed : []; } catch (_) {}
+  }
+  return [];
+}
+function remotePost(r) {
+  return {id:r.id, type:r.type, nick:r.author_name, item:r.item_name,
+    price:Number(r.price), note:r.note || "", replies:normalizeReplies(r.replies), createdAt:r.created_at};
 }
 function renderBoard() {
   const list = $("board-list");
   if (!list) return;
   list.replaceChildren();
-  if (!boardPosts.length) {
-    list.append(el("p", "empty", "등록된 거래 글이 없습니다. 첫 거래 글을 올려보세요!"));
+  const posts = [...boardPosts, ...localBoardPosts.map(p => ({...p, localOnly:true}))];
+  if (!posts.length) {
+    list.append(el("p", "empty", "등록된 거래 글이 없습니다."));
     return;
   }
-  boardPosts.forEach(post => {
-    const card = el("article", "board-card");
-    const head = el("div", "board-head");
-    const badge = el("span", "board-badge " + (post.type === "buy" ? "buy" : "sell"), post.type === "buy" ? "삽니다" : "팝니다");
-    const title = el("strong", "", post.item);
-    const price = el("span", "board-price", format(post.price) + " 강방");
+  posts.forEach(post => {
+    const key = String(post.id);
+    const card = el("article", "board-card"), head = el("div", "board-head");
+    head.append(el("span", "board-badge " + (post.type === "buy" ? "buy" : "sell"), post.type === "buy" ? "삽니다" : "팝니다"),
+      el("strong", "", post.item), el("span", "board-price", format(post.price) + " 강방"));
+    card.append(head, el("p", "board-meta", post.nick + " · " + new Date(post.createdAt).toLocaleString("ko-KR")));
+    if (post.note) card.append(el("p", "board-note", post.note));
+    if (post.localOnly) {
+      card.append(el("p", "board-meta", "이 브라우저에만 남은 글입니다."));
+      const publish = el("button", "text-button", "공개 다시 올리기");
+      publish.type = "button";
+      publish.addEventListener("click", async () => {
+        publish.disabled = true;
+        const ok = await publishBoardPost({type:post.type, author_name:post.nick, item_name:post.item,
+          price:post.price, note:post.note || "", replies:normalizeReplies(post.replies)});
+        if (ok) { localBoardPosts = localBoardPosts.filter(p => String(p.id) !== key); saveBoard(); renderBoard(); }
+        else publish.disabled = false;
+      });
+      card.append(publish); list.append(card); return;
+    }
     const editPrice = el("button", "text-button", "가격 변경");
     editPrice.type = "button";
     editPrice.addEventListener("click", async () => {
-      const next = window.prompt("새 희망 가격(강방)을 입력하세요.", String(post.price));
-      if (next === null) return;
-      const num = Number(next);
-      if (!Number.isFinite(num) || num < 0) { window.alert("0 이상의 숫자를 입력해 주세요."); return; }
-      post.price = num;
-      saveBoard();
-      if (sb && post.id) await sb.from("trade_posts").update({ price: num }).eq("id", post.id);
-      renderBoard();
+      const input = window.prompt("새 희망 가격(강방)을 입력하세요.", String(post.price));
+      if (input === null) return;
+      const price = Number(input);
+      if (!input.trim() || !Number.isFinite(price) || price < 0) return;
+      try {
+        const {error} = await sb.from("trade_posts").update({price}).eq("id", post.id);
+        if (error) throw error;
+        await loadRemoteBoard();
+      } catch (_) { boardStatus("가격 변경을 저장하지 못했습니다.", "error"); }
     });
-    head.append(badge, title, price, editPrice);
-
-    const meta = el("p", "board-meta", `${post.nick} · ${new Date(post.createdAt).toLocaleString("ko-KR")}`);
-    card.append(head, meta);
-    if (post.note) card.append(el("p", "board-note", post.note));
-
+    head.append(editPrice);
+    const thread = el("details", "board-thread");
+    thread.open = openThreads.has(key);
+    thread.addEventListener("toggle", () => {
+      if (thread.open) openThreads.add(key); else openThreads.delete(key);
+    });
+    thread.append(el("summary", "", "채팅 " + post.replies.length + "개"));
     const replies = el("div", "board-replies");
-    (post.replies || []).forEach(r => {
-      replies.append(el("p", "board-reply", `💬 ${r.nick}: ${r.message}`));
+    post.replies.forEach(r => {
+      const row = el("div", "board-reply");
+      row.append(el("strong", "", String(r.nick || "익명")), el("p", "", String(r.message || "")));
+      replies.append(row);
     });
-    const replyForm = el("form", "board-reply-form");
-    const rNick = el("input"); rNick.placeholder = "닉네임"; rNick.maxLength = 20; rNick.required = true;
-    const rMsg = el("input"); rMsg.placeholder = "거래 의사 / 연락처 남기기"; rMsg.maxLength = 120; rMsg.required = true;
-    const rBtn = el("button", "", "의사 전달"); rBtn.type = "submit";
-    replyForm.append(rNick, rMsg, rBtn);
-    replyForm.addEventListener("submit", async e => {
-      e.preventDefault();
-      post.replies = post.replies || [];
-      post.replies.push({ nick: rNick.value.trim(), message: rMsg.value.trim(), createdAt: Date.now() });
-      saveBoard();
-      if (sb && post.id) await sb.from("trade_posts").update({ replies: post.replies }).eq("id", post.id);
-      renderBoard();
+    thread.append(replies);
+    const form = el("form", "board-reply-form");
+    const nick = el("input"), message = el("input"), submit = el("button", "", "채팅 보내기");
+    nick.placeholder = "닉네임"; nick.maxLength = 20; nick.required = true;
+    message.placeholder = "이 글에 채팅 남기기"; message.maxLength = 300; message.required = true;
+    submit.type = "submit";
+    const draft = replyDrafts.get(key) || {};
+    nick.value = draft.nick || ""; message.value = draft.message || "";
+    const remember = () => replyDrafts.set(key, {nick:nick.value, message:message.value});
+    nick.addEventListener("input", remember); message.addEventListener("input", remember);
+    const feedback = el("p", "board-feedback");
+    feedback.setAttribute("role", "status");
+    form.append(nick, message, submit, feedback);
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const author = nick.value.trim(), body = message.value.trim();
+      if (!author || !body) return;
+      remember(); submit.disabled = true;
+      feedback.textContent = "보내는 중입니다.";
+      const ok = await sendBoardReply(post.id, {nick:author, message:body, createdAt:Date.now()});
+      if (ok) {
+        replyDrafts.set(key, {nick:author, message:""});
+        openThreads.add(key); renderBoard(); await loadRemoteBoard();
+      } else { submit.disabled = false; feedback.textContent = "채팅을 저장하지 못했습니다. 다시 시도해 주세요."; }
     });
-    card.append(replies, replyForm);
-    list.append(card);
+    thread.append(form); card.append(thread); list.append(card);
   });
+}
+async function publishBoardPost(post) {
+  if (!sb) { boardStatus("공유 서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.", "error"); return false; }
+  try {
+    const {data, error} = await sb.from("trade_posts").insert({...post, user_id:currentUser?.id || null}).select().single();
+    if (error || !data) throw error || new Error("No post returned");
+    ++boardLoadSequence;
+    const entry = remotePost(data);
+    boardPosts = [entry, ...boardPosts.filter(p => p.id !== entry.id)];
+    renderBoard(); boardStatus("거래 글이 공개되었습니다.", "ok");
+    return true;
+  } catch (_) {
+    boardStatus("거래 글을 공개하지 못했습니다. 입력 내용은 유지됩니다. 서버 연결 또는 저장 설정을 확인해 주세요.", "error");
+    return false;
+  }
+}
+async function sendBoardReply(id, reply) {
+  if (!sb) { boardStatus("공유 서버에 연결할 수 없습니다.", "error"); return false; }
+  try {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const {data:row, error:readError} = await sb.from("trade_posts").select("replies").eq("id", id).single();
+      if (readError || !row) throw readError || new Error("Post missing");
+      const next = [...normalizeReplies(row.replies), reply];
+      let update = sb.from("trade_posts").update({replies:next}).eq("id", id);
+      update = row.replies == null ? update.is("replies", null) : update.eq("replies", JSON.stringify(row.replies));
+      const {data, error} = await update.select("id,replies").maybeSingle();
+      if (error) throw error;
+      if (data) {
+        ++boardLoadSequence;
+        const post = boardPosts.find(p => p.id === id);
+        if (post) post.replies = normalizeReplies(data.replies);
+        boardStatus("채팅을 보냈습니다.", "ok"); return true;
+      }
+    }
+  } catch (_) {}
+  boardStatus("채팅을 저장하지 못했습니다. 입력 내용을 확인하고 다시 시도해 주세요.", "error");
+  return false;
 }
 
 function updateAuthUI() {
@@ -371,24 +456,31 @@ async function loadRemoteOverrides() {
   renderItems(); renderMarket(); renderOffers();
 }
 async function loadRemoteBoard() {
-  if (!sb) return;
-  const { data, error } = await sb.from("trade_posts").select("*").order("created_at", { ascending: false }).limit(50);
-  if (error || !Array.isArray(data)) return;
-  boardPosts = data.map(r => ({
-    id: r.id,
-    type: r.type,
-    nick: r.author_name,
-    item: r.item_name,
-    price: Number(r.price),
-    note: r.note || "",
-    replies: Array.isArray(r.replies) ? r.replies : [],
-    createdAt: r.created_at
-  }));
-  saveBoard();
-  renderBoard();
+  if (!sb) {
+    boardStatus("공유 서버에 연결할 수 없습니다. 인터넷 연결을 확인해 주세요.", "error");
+    renderBoard();
+    return;
+  }
+  const sequence = ++boardLoadSequence;
+  try {
+    const {data, error} = await sb.from("trade_posts").select("*").order("created_at", {ascending:false}).limit(100);
+    if (error || !Array.isArray(data)) throw error || new Error("Invalid response");
+    if (sequence !== boardLoadSequence) return;
+    const next = data.map(remotePost);
+    if (JSON.stringify(next) !== JSON.stringify(boardPosts)) {
+      boardPosts = next;
+      renderBoard();
+    }
+    boardStatus("공유 거래 글 " + boardPosts.length + "개 · 자동 새로고침 중", "ok");
+  } catch (_) {
+    if (sequence !== boardLoadSequence) return;
+    boardStatus("거래 글을 불러오지 못했습니다. 다시 불러오기를 눌러 주세요.", "error");
+    renderBoard();
+  }
 }
+
 function initSupabase() {
-  if (!sb) return;
+  if (!sb) { loadRemoteBoard(); return; }
   $("login-discord")?.addEventListener("click", () => sb.auth.signInWithOAuth({ provider: "discord", options: { redirectTo: location.href.split("#")[0] } }));
   $("login-google")?.addEventListener("click", () => sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: location.href.split("#")[0] } }));
   $("logout-btn")?.addEventListener("click", async () => { await sb.auth.signOut(); currentUser = null; updateAuthUI(); });
@@ -431,28 +523,26 @@ function start() {
   });
   $("board-form")?.addEventListener("submit", async event => {
     event.preventDefault();
+    const form = $("board-form"), button = form.querySelector('[type="submit"]');
     const price = Number($("board-price").value);
-    if (!Number.isFinite(price) || price < 0) return;
-    const newPost = {
-      type: $("board-type").value,
-      author_name: $("board-nick").value.trim(),
-      item_name: $("board-item").value.trim(),
-      price,
-      note: $("board-note").value.trim(),
-      replies: []
-    };
-    if (sb) {
-      const { data } = await sb.from("trade_posts").insert({ ...newPost, user_id: currentUser?.id || null }).select().single();
-      if (data) {
-        boardPosts.unshift({ id: data.id, type: data.type, nick: data.author_name, item: data.item_name, price: Number(data.price), note: data.note || "", replies: [], createdAt: data.created_at });
-      }
-    } else {
-      boardPosts.unshift({ id: Date.now(), type: newPost.type, nick: newPost.author_name, item: newPost.item_name, price, note: newPost.note, replies: [], createdAt: Date.now() });
-    }
-    saveBoard();
-    $("board-form").reset();
-    renderBoard();
+    const nick = $("board-nick").value.trim(), item = $("board-item").value.trim();
+    if (!nick || !item || !Number.isFinite(price) || price < 0) return;
+    const post = {type:$("board-type").value, author_name:nick, item_name:item,
+      price, note:$("board-note").value.trim(), replies:[]};
+    if (button) button.disabled = true;
+    boardStatus("거래 글을 올리는 중입니다.");
+    const ok = await publishBoardPost(post);
+    if (ok) form.reset();
+    if (button) button.disabled = false;
   });
+  $("board-refresh")?.addEventListener("click", loadRemoteBoard);
+  setInterval(() => {
+    if (!document.hidden && location.hash === "#board") loadRemoteBoard();
+  }, 20000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && location.hash === "#board") loadRemoteBoard();
+  });
+
   renderCategoryButtons();
   renderItems(); renderMarket(); renderOffers(); renderBoard();
   initSupabase();
