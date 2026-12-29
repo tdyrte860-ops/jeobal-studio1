@@ -35,7 +35,7 @@ function consonants(s) {
 }
 function matches(item, query) {
   const q = normalize(query);
-  return [item.name,displayName(item.name)].some(name =>
+  return [item.name,displayName(item.name),...(guide[item.name]?.aliases || [])].some(name =>
     normalize(name).includes(q) || normalize(consonants(name)).includes(q));
 }
 function showPage() {
@@ -63,7 +63,12 @@ function art(name) {
   return box;
 }
 function quantity(value) { return Math.max(1, Math.min(999999, Math.floor(Number(value) || 1))); }
+function priceLabel(item) {
+  const value = displayValue(item);
+  return value == null ? "시세 미등록" : format(value) + " 강방";
+}
 function add(target, item, amount) {
+  if (displayValue(item) == null) return;
   offers[target].set(item.name, Math.min(999999, (offers[target].get(item.name) || 0) + quantity(amount)));
   renderOffers();
 }
@@ -109,7 +114,25 @@ function renderOffers() {
   result();
 }
 function sorted(list, mode) {
-  return list.sort((a,b) => mode === "high" ? displayValue(b)-displayValue(a) : mode === "low" ? displayValue(a)-displayValue(b) : a.name.localeCompare(b.name,"ko"));
+  return list.sort((a,b) => (mode !== "name" && (displayValue(a) == null || displayValue(b) == null))
+    ? (displayValue(a) == null ? 1 : 0) - (displayValue(b) == null ? 1 : 0)
+    : mode === "high" ? displayValue(b)-displayValue(a) : mode === "low" ? displayValue(a)-displayValue(b) : a.name.localeCompare(b.name,"ko"));
+}
+let sectionFilter = "";
+function belongsTo(item, category) {
+  return category === "전체" || itemCategory(item) === category ||
+    (guide[item.name]?.groups || []).some(g => g.startsWith(category + " · "));
+}
+function renderSectionFilter() {
+  const select = $("section-filter");
+  if (!select) return;
+  const sections = [...new Set(items.filter(i => belongsTo(i, activeCategory))
+    .flatMap(i => guide[i.name]?.groups || [itemCategory(i) + " · " + (guide[i.name]?.section || "기타")])
+    .filter(s => activeCategory === "전체" || s.startsWith(activeCategory + " · ")))];
+  select.replaceChildren(new Option("전체 세부 분류", ""));
+  sections.forEach(s => select.append(new Option(s, s)));
+  select.value = sectionFilter;
+  if (select.value !== sectionFilter) { sectionFilter = ""; select.value = ""; }
 }
 function itemCategory(item) {
   return guide[item.name]?.category || "기타";
@@ -117,14 +140,16 @@ function itemCategory(item) {
 function renderCategoryButtons() {
   const wrap = $("cat-filter");
   if (!wrap) return;
-  const cats = ["전체", ...new Set(items.map(itemCategory))].filter(Boolean);
+  const cats = ["전체", ...new Set(items.flatMap(i => [itemCategory(i), ...(guide[i.name]?.groups || []).map(g => g.split(" · ")[0])]))].filter(Boolean);
   wrap.replaceChildren();
+  renderSectionFilter();
   cats.forEach(cat => {
     const btn = el("button", "cat-btn", cat);
     btn.type = "button";
     btn.setAttribute("aria-pressed", String(cat === activeCategory));
     btn.addEventListener("click", () => {
       activeCategory = cat;
+      sectionFilter = "";
       itemLimit = 24;
       renderCategoryButtons();
       renderItems();
@@ -133,14 +158,17 @@ function renderCategoryButtons() {
   });
 }
 function renderItems() {
-  const list = items.filter(i => (activeCategory === "전체" || itemCategory(i) === activeCategory) && matches(i,$("search").value)).sort((a,b) =>
-    displayName(a.name).localeCompare(displayName(b.name),"ko"));
+  const list = items.filter(i => belongsTo(i, activeCategory) &&
+    (!sectionFilter || (guide[i.name]?.groups || [itemCategory(i) + " · " + (guide[i.name]?.section || "기타")]).includes(sectionFilter)) &&
+    matches(i,$("search").value)).sort((a,b) => items.indexOf(a) - items.indexOf(b));
   const grid = $("items"); grid.replaceChildren();
   list.slice(0,itemLimit).forEach(item => {
     const card = el("div","item-card"), button = el("button","item-add"), info = el("span","item-info");
-    info.append(el("b","",displayName(item.name)),el("small","",format(displayValue(item))+" 강방"));
+    info.append(el("b","",displayName(item.name)),el("small","",priceLabel(item)));
     button.type = "button";
-    button.title = item.priceText;
+    button.title = item.priceText || priceLabel(item);
+    button.disabled = displayValue(item) == null;
+    if (button.disabled) button.title = "정보에서 시세를 등록한 뒤 비교할 수 있습니다.";
     button.append(art(item.name),info,el("span","plus","+"));
     button.addEventListener("click", () => {
       add(side,item,$("qty").value);
@@ -163,17 +191,19 @@ function renderMarket() {
   if (!list.length) container.append(el("p","empty","검색 결과가 없습니다."));
   list.slice(0,marketLimit).forEach(item => {
     const row = el("div","market-row"), button = el("button","","비교");
+    button.disabled = displayValue(item) == null;
     button.addEventListener("click", () => {
       add("give",item,1); location.hash = "trade";
     });
     const info = el("button","","정보");
     info.addEventListener("click",() => openGuide(item));
-    row.append(art(item.name),el("b","",displayName(item.name)),el("strong","",format(displayValue(item))+" 강방"),info,button);
+    row.append(art(item.name),el("b","",displayName(item.name)),el("strong","",priceLabel(item)),info,button);
     container.append(row);
   });
   $("market-more").hidden = list.length <= marketLimit;
 }
 function describe(g) {
+  if (g.description) return g.description;
   let sentence = "";
   if (g.category === "무기") sentence = [g.world,g.type].filter(Boolean).join(" · ")+" 계열 장비입니다.";
   else if (g.category === "스킬") {
@@ -190,7 +220,7 @@ function openGuide(item) {
   selectedGuide = item;
   const g = guide[item.name] || {name:item.name,category:"분류 확인 중",unverified:true};
   $("guide-title").textContent = displayName(item.name);
-  $("guide-category").textContent = g.category;
+  $("guide-category").textContent = [g.category, g.section].filter(Boolean).join(" · ");
   const body = $("guide-body"); body.replaceChildren();
   function block(title) {
     const section = el("section","guide-block");
@@ -541,6 +571,9 @@ function start() {
     if (!document.hidden && location.hash === "#board") loadRemoteBoard();
   });
 
+  $("section-filter")?.addEventListener("change", event => {
+    sectionFilter = event.target.value; itemLimit = 24; renderItems();
+  });
   renderCategoryButtons();
   renderItems(); renderMarket(); renderOffers(); renderBoard();
   initSupabase();
