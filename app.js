@@ -7,6 +7,10 @@ const items = Array.isArray(window.JEOBAL_PRICES?.items) ? window.JEOBAL_PRICES.
 const guide = window.JEOBAL_GUIDE || {};
 const draftKey = "jeobal-item-drafts-v1";
 let drafts = {};
+try {
+  const saved = JSON.parse(localStorage.getItem(draftKey) || "{}");
+  if (saved && typeof saved === "object" && !Array.isArray(saved)) drafts = saved;
+} catch (_) { /* Browser storage may be unavailable. */ }
 const draftFor = name => Object.prototype.hasOwnProperty.call(drafts,name) ? drafts[name] : null;
 const offers = {give: new Map(), receive: new Map()};
 const format = n => new Intl.NumberFormat("ko-KR", {maximumFractionDigits: 3}).format(n);
@@ -17,8 +21,20 @@ let selectedGuide = null;
 const displayName = name => draftFor(name)?.name || guide[name]?.name || name;
 const displayValue = item => {
   const d = draftFor(item.name);
-  return typeof d?.value === "number" && Number.isFinite(d.value) ? d.value : item.value;
+  if (typeof d?.value === "number" && Number.isFinite(d.value)) return d.value;
+  return tradeMax[item.name]?.max ?? item.value;
 };
+let tradeMax = {};
+async function loadTradeMax() {
+  try {
+    const res = await fetch("trade-max.json", {cache:"no-store"});
+    if (!res.ok) return;
+    tradeMax = (await res.json()).items || {};
+    renderItems(); renderMarket(); renderOffers();
+  } catch (_) { /* 파일이 없으면 기존 가치표를 그대로 씁니다. */ }
+}
+const priceLabel = item => format(displayValue(item)) + " 강방" +
+  (tradeMax[item.name] && typeof draftFor(item.name)?.value !== "number" ? " · 거래 최고가" : "");
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -35,7 +51,7 @@ function consonants(s) {
 }
 function matches(item, query) {
   const q = normalize(query);
-  return [item.name,displayName(item.name),...(guide[item.name]?.aliases || [])].some(name =>
+  return [item.name,displayName(item.name)].some(name =>
     normalize(name).includes(q) || normalize(consonants(name)).includes(q));
 }
 function showPage() {
@@ -63,12 +79,7 @@ function art(name) {
   return box;
 }
 function quantity(value) { return Math.max(1, Math.min(999999, Math.floor(Number(value) || 1))); }
-function priceLabel(item) {
-  const value = displayValue(item);
-  return value == null ? "시세 미등록" : format(value) + " 강방";
-}
 function add(target, item, amount) {
-  if (displayValue(item) == null) return;
   offers[target].set(item.name, Math.min(999999, (offers[target].get(item.name) || 0) + quantity(amount)));
   renderOffers();
 }
@@ -114,25 +125,7 @@ function renderOffers() {
   result();
 }
 function sorted(list, mode) {
-  return list.sort((a,b) => (mode !== "name" && (displayValue(a) == null || displayValue(b) == null))
-    ? (displayValue(a) == null ? 1 : 0) - (displayValue(b) == null ? 1 : 0)
-    : mode === "high" ? displayValue(b)-displayValue(a) : mode === "low" ? displayValue(a)-displayValue(b) : a.name.localeCompare(b.name,"ko"));
-}
-let sectionFilter = "";
-function belongsTo(item, category) {
-  return category === "전체" || itemCategory(item) === category ||
-    (guide[item.name]?.groups || []).some(g => g.startsWith(category + " · "));
-}
-function renderSectionFilter() {
-  const select = $("section-filter");
-  if (!select) return;
-  const sections = [...new Set(items.filter(i => belongsTo(i, activeCategory))
-    .flatMap(i => guide[i.name]?.groups || [itemCategory(i) + " · " + (guide[i.name]?.section || "기타")])
-    .filter(s => activeCategory === "전체" || s.startsWith(activeCategory + " · ")))];
-  select.replaceChildren(new Option("전체 세부 분류", ""));
-  sections.forEach(s => select.append(new Option(s, s)));
-  select.value = sectionFilter;
-  if (select.value !== sectionFilter) { sectionFilter = ""; select.value = ""; }
+  return list.sort((a,b) => mode === "high" ? displayValue(b)-displayValue(a) : mode === "low" ? displayValue(a)-displayValue(b) : a.name.localeCompare(b.name,"ko"));
 }
 function itemCategory(item) {
   return guide[item.name]?.category || "기타";
@@ -140,16 +133,14 @@ function itemCategory(item) {
 function renderCategoryButtons() {
   const wrap = $("cat-filter");
   if (!wrap) return;
-  const cats = ["전체", ...new Set(items.flatMap(i => [itemCategory(i), ...(guide[i.name]?.groups || []).map(g => g.split(" · ")[0])]))].filter(Boolean);
+  const cats = ["전체", ...new Set(items.map(itemCategory))].filter(Boolean);
   wrap.replaceChildren();
-  renderSectionFilter();
   cats.forEach(cat => {
     const btn = el("button", "cat-btn", cat);
     btn.type = "button";
     btn.setAttribute("aria-pressed", String(cat === activeCategory));
     btn.addEventListener("click", () => {
       activeCategory = cat;
-      sectionFilter = "";
       itemLimit = 24;
       renderCategoryButtons();
       renderItems();
@@ -158,17 +149,15 @@ function renderCategoryButtons() {
   });
 }
 function renderItems() {
-  const list = items.filter(i => belongsTo(i, activeCategory) &&
-    (!sectionFilter || (guide[i.name]?.groups || [itemCategory(i) + " · " + (guide[i.name]?.section || "기타")]).includes(sectionFilter)) &&
-    matches(i,$("search").value)).sort((a,b) => items.indexOf(a) - items.indexOf(b));
+  const list = items.filter(i => (activeCategory === "전체" || itemCategory(i) === activeCategory) && matches(i,$("search").value)).sort((a,b) =>
+    displayName(a.name).localeCompare(displayName(b.name),"ko"));
   const grid = $("items"); grid.replaceChildren();
   list.slice(0,itemLimit).forEach(item => {
     const card = el("div","item-card"), button = el("button","item-add"), info = el("span","item-info");
     info.append(el("b","",displayName(item.name)),el("small","",priceLabel(item)));
+    if (displayName(item.name) !== item.name) info.append(el("small","alias","거래명 · "+item.name));
     button.type = "button";
-    button.title = item.priceText || priceLabel(item);
-    button.disabled = displayValue(item) == null;
-    if (button.disabled) button.title = "정보에서 시세를 등록한 뒤 비교할 수 있습니다.";
+    button.title = item.priceText;
     button.append(art(item.name),info,el("span","plus","+"));
     button.addEventListener("click", () => {
       add(side,item,$("qty").value);
@@ -191,7 +180,6 @@ function renderMarket() {
   if (!list.length) container.append(el("p","empty","검색 결과가 없습니다."));
   list.slice(0,marketLimit).forEach(item => {
     const row = el("div","market-row"), button = el("button","","비교");
-    button.disabled = displayValue(item) == null;
     button.addEventListener("click", () => {
       add("give",item,1); location.hash = "trade";
     });
@@ -203,7 +191,6 @@ function renderMarket() {
   $("market-more").hidden = list.length <= marketLimit;
 }
 function describe(g) {
-  if (g.description) return g.description;
   let sentence = "";
   if (g.category === "무기") sentence = [g.world,g.type].filter(Boolean).join(" · ")+" 계열 장비입니다.";
   else if (g.category === "스킬") {
@@ -220,7 +207,7 @@ function openGuide(item) {
   selectedGuide = item;
   const g = guide[item.name] || {name:item.name,category:"분류 확인 중",unverified:true};
   $("guide-title").textContent = displayName(item.name);
-  $("guide-category").textContent = [g.category, g.section].filter(Boolean).join(" · ");
+  $("guide-category").textContent = g.category;
   const body = $("guide-body"); body.replaceChildren();
   function block(title) {
     const section = el("section","guide-block");
@@ -228,6 +215,7 @@ function openGuide(item) {
   }
   const desc = block("아이템 설명");
   desc.append(el("p","",draftFor(item.name)?.description || describe(g)));
+  if (g.name !== item.name) desc.append(el("p","","시세표 표기 · "+item.name));
   if (g.unverified) desc.append(el("p","","정식 명칭과 획득처는 아직 대조하지 못했습니다."));
   if (g.drops?.length) {
     const drops = block("획득처 · 몬스터");
@@ -290,21 +278,21 @@ async function saveDraft(reset) {
   const key = selectedGuide.name, name = $("edit-name").value.trim(), value = Number($("edit-value").value);
   if (!reset && !name) { $("edit-message").textContent = "이름을 입력해 주세요."; return; }
   if (!reset && (!Number.isFinite(value) || value < 0)) { $("edit-message").textContent = "올바른 시세(0 이상 숫자)를 입력해 주세요."; return; }
-  const message = $("edit-message");
-  if (!sb) { message.textContent = "공유 서버에 연결할 수 없습니다. 다시 시도해 주세요."; return; }
-  message.textContent = "공유 서버에 저장하는 중입니다.";
-  try {
-    const description = $("edit-description").value.trim();
-    const result = reset
-      ? await sb.from("item_overrides").delete().eq("item_key", key)
-      : await sb.from("item_overrides").upsert({item_key:key, name, value, description, updated_at:new Date().toISOString()});
-    if (result.error) throw result.error;
-    if (reset) delete drafts[key];
-    else drafts[key] = {name, value, description};
-    $("edit-dialog").close(); renderItems(); renderMarket(); renderOffers(); openGuide(selectedGuide);
-  } catch (_) {
-    message.textContent = "공유 서버에 저장하지 못했습니다. 변경 내용은 아직 공개되지 않았습니다.";
+  const next = {...drafts};
+  if (reset) delete next[key];
+  else next[key] = {name,value,description:$("edit-description").value.trim()};
+  try { localStorage.setItem(draftKey,JSON.stringify(next)); }
+  catch (_) {}
+  if (sb) {
+    try {
+      if (reset) await sb.from("item_overrides").delete().eq("item_key", key);
+      else await sb.from("item_overrides").upsert({ item_key: key, name, value, description: next[key].description, updated_at: new Date().toISOString() });
+    } catch (_) {
+      $("edit-message").textContent = "서버 저장에 실패했습니다. (로컬에만 저장됨)";
+    }
   }
+  drafts = next;
+  $("edit-dialog").close(); renderItems(); renderMarket(); renderOffers(); openGuide(selectedGuide);
 }
 const boardKey = "jeobal-board-v1";
 const localBoardKey = "jeobal-board-local-v2";
@@ -472,7 +460,7 @@ async function loadRemoteOverrides() {
   if (!sb) return;
   const { data, error } = await sb.from("item_overrides").select("*");
   if (error || !Array.isArray(data)) return;
-  const merged = {};
+  const merged = {...drafts};
   data.forEach(row => {
     merged[row.item_key] = { name: row.name, value: Number(row.value), description: row.description || "" };
   });
@@ -496,12 +484,9 @@ async function loadRemoteBoard() {
       renderBoard();
     }
     boardStatus("공유 거래 글 " + boardPosts.length + "개 · 자동 새로고침 중", "ok");
-  } catch (error) {
+  } catch (_) {
     if (sequence !== boardLoadSequence) return;
-    const code = /^[A-Z0-9_]{2,20}$/.test(String(error?.code || "")) ? String(error.code) : "";
-    const network = /fetch|network|connection/i.test(String(error?.message || ""));
-    boardStatus(network ? "거래 서버에 연결하지 못했습니다. 다시 불러오기를 눌러 주세요."
-      : "거래 글을 불러오지 못했습니다." + (code ? " 오류 코드 " + code : "") + " 다시 불러오기를 눌러 주세요.", "error");
+    boardStatus("거래 글을 불러오지 못했습니다. 다시 불러오기를 눌러 주세요.", "error");
     renderBoard();
   }
 }
@@ -563,7 +548,6 @@ function start() {
     if (button) button.disabled = false;
   });
   $("board-refresh")?.addEventListener("click", loadRemoteBoard);
-  setInterval(() => { if (!document.hidden) loadRemoteOverrides(); }, 30000);
   setInterval(() => {
     if (!document.hidden && location.hash === "#board") loadRemoteBoard();
   }, 20000);
@@ -571,11 +555,9 @@ function start() {
     if (!document.hidden && location.hash === "#board") loadRemoteBoard();
   });
 
-  $("section-filter")?.addEventListener("change", event => {
-    sectionFilter = event.target.value; itemLimit = 24; renderItems();
-  });
   renderCategoryButtons();
   renderItems(); renderMarket(); renderOffers(); renderBoard();
   initSupabase();
+  loadTradeMax();
 }
 start();
