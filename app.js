@@ -472,9 +472,12 @@ async function loadRemoteBoard() {
       renderBoard();
     }
     boardStatus("공유 거래 글 " + boardPosts.length + "개 · 자동 새로고침 중", "ok");
-  } catch (_) {
+  } catch (error) {
     if (sequence !== boardLoadSequence) return;
-    boardStatus("거래 글을 불러오지 못했습니다. 다시 불러오기를 눌러 주세요.", "error");
+    const code = /^[A-Z0-9_]{2,20}$/.test(String(error?.code || "")) ? String(error.code) : "";
+    const network = /fetch|network|connection/i.test(String(error?.message || ""));
+    boardStatus(network ? "거래 서버에 연결하지 못했습니다. 다시 불러오기를 눌러 주세요."
+      : "거래 글을 불러오지 못했습니다." + (code ? " 오류 코드 " + code : "") + " 다시 불러오기를 눌러 주세요.", "error");
     renderBoard();
   }
 }
