@@ -1,0 +1,33 @@
+name: Auto Update Prices (10m)
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Refresh community prices
+        run: python tools/update_prices.py
+      - name: Apply authorized Discord averages
+        env:
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_CHANNEL_IDS: ${{ vars.DISCORD_CHANNEL_IDS }}
+        run: python tools/discord_prices.py
+      - name: Bundle prices for browser
+        run: python tools/bundle_prices.py
+      - name: Commit updated prices
+        run: |
+          git config user.name "jeobal-bot"
+          git config user.email "bot@jeobal-studio.local"
+          git add prices-data.json prices-data.js
+          git diff --cached --quiet || (git commit -m "chore: auto-update prices" && git push)
