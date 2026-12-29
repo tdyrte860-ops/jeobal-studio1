@@ -7,10 +7,6 @@ const items = Array.isArray(window.JEOBAL_PRICES?.items) ? window.JEOBAL_PRICES.
 const guide = window.JEOBAL_GUIDE || {};
 const draftKey = "jeobal-item-drafts-v1";
 let drafts = {};
-try {
-  const saved = JSON.parse(localStorage.getItem(draftKey) || "{}");
-  if (saved && typeof saved === "object" && !Array.isArray(saved)) drafts = saved;
-} catch (_) { /* Browser storage may be unavailable. */ }
 const draftFor = name => Object.prototype.hasOwnProperty.call(drafts,name) ? drafts[name] : null;
 const offers = {give: new Map(), receive: new Map()};
 const format = n => new Intl.NumberFormat("ko-KR", {maximumFractionDigits: 3}).format(n);
@@ -264,21 +260,21 @@ async function saveDraft(reset) {
   const key = selectedGuide.name, name = $("edit-name").value.trim(), value = Number($("edit-value").value);
   if (!reset && !name) { $("edit-message").textContent = "이름을 입력해 주세요."; return; }
   if (!reset && (!Number.isFinite(value) || value < 0)) { $("edit-message").textContent = "올바른 시세(0 이상 숫자)를 입력해 주세요."; return; }
-  const next = {...drafts};
-  if (reset) delete next[key];
-  else next[key] = {name,value,description:$("edit-description").value.trim()};
-  try { localStorage.setItem(draftKey,JSON.stringify(next)); }
-  catch (_) {}
-  if (sb) {
-    try {
-      if (reset) await sb.from("item_overrides").delete().eq("item_key", key);
-      else await sb.from("item_overrides").upsert({ item_key: key, name, value, description: next[key].description, updated_at: new Date().toISOString() });
-    } catch (_) {
-      $("edit-message").textContent = "서버 저장에 실패했습니다. (로컬에만 저장됨)";
-    }
+  const message = $("edit-message");
+  if (!sb) { message.textContent = "공유 서버에 연결할 수 없습니다. 다시 시도해 주세요."; return; }
+  message.textContent = "공유 서버에 저장하는 중입니다.";
+  try {
+    const description = $("edit-description").value.trim();
+    const result = reset
+      ? await sb.from("item_overrides").delete().eq("item_key", key)
+      : await sb.from("item_overrides").upsert({item_key:key, name, value, description, updated_at:new Date().toISOString()});
+    if (result.error) throw result.error;
+    if (reset) delete drafts[key];
+    else drafts[key] = {name, value, description};
+    $("edit-dialog").close(); renderItems(); renderMarket(); renderOffers(); openGuide(selectedGuide);
+  } catch (_) {
+    message.textContent = "공유 서버에 저장하지 못했습니다. 변경 내용은 아직 공개되지 않았습니다.";
   }
-  drafts = next;
-  $("edit-dialog").close(); renderItems(); renderMarket(); renderOffers(); openGuide(selectedGuide);
 }
 const boardKey = "jeobal-board-v1";
 const localBoardKey = "jeobal-board-local-v2";
@@ -446,7 +442,7 @@ async function loadRemoteOverrides() {
   if (!sb) return;
   const { data, error } = await sb.from("item_overrides").select("*");
   if (error || !Array.isArray(data)) return;
-  const merged = {...drafts};
+  const merged = {};
   data.forEach(row => {
     merged[row.item_key] = { name: row.name, value: Number(row.value), description: row.description || "" };
   });
@@ -537,6 +533,7 @@ function start() {
     if (button) button.disabled = false;
   });
   $("board-refresh")?.addEventListener("click", loadRemoteBoard);
+  setInterval(() => { if (!document.hidden) loadRemoteOverrides(); }, 30000);
   setInterval(() => {
     if (!document.hidden && location.hash === "#board") loadRemoteBoard();
   }, 20000);
