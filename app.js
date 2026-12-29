@@ -143,7 +143,6 @@ function renderItems() {
   list.slice(0,itemLimit).forEach(item => {
     const card = el("div","item-card"), button = el("button","item-add"), info = el("span","item-info");
     info.append(el("b","",displayName(item.name)),el("small","",format(displayValue(item))+" 강방"));
-    if (displayName(item.name) !== item.name) info.append(el("small","alias","거래명 · "+item.name));
     button.type = "button";
     button.title = item.priceText;
     button.append(art(item.name),info,el("span","plus","+"));
@@ -203,7 +202,6 @@ function openGuide(item) {
   }
   const desc = block("아이템 설명");
   desc.append(el("p","",draftFor(item.name)?.description || describe(g)));
-  if (g.name !== item.name) desc.append(el("p","","시세표 표기 · "+item.name));
   if (g.unverified) desc.append(el("p","","정식 명칭과 획득처는 아직 대조하지 못했습니다."));
   if (g.drops?.length) {
     const drops = block("획득처 · 몬스터");
