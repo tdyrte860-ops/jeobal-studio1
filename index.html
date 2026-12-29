@@ -20,6 +20,7 @@
       <nav aria-label="메뉴">
         <a href="#trade" data-page="trade">거래 비교</a>
         <a href="#market" data-page="market">시세 목록</a>
+        <a href="https://market.snrnsrk9901.com/" target="_blank" rel="noopener">제없알 거래소 ↗</a>
         <a href="#board" data-page="board">비공식 거래소</a>
         <a href="catalog.html">획득 도감</a>
         <a href="#calculator" data-page="calculator">강화 계산기</a>
@@ -67,6 +68,7 @@
     </section>
     <section id="market" class="page" hidden>
       <div class="heading"><div><span class="chapter">MARKET</span><h2>시세 목록</h2></div></div>
+      <p class="source"><a href="https://market.snrnsrk9901.com/prices" target="_blank" rel="noopener">제없알 거래소 시세 페이지 ↗</a></p>
       <div class="picker-tools"><label class="search"><span aria-hidden="true">⌕</span><input id="market-search" type="search" placeholder="아이템 이름 또는 초성 검색"></label>
         <select id="sort" aria-label="정렬"><option value="name">이름순</option><option value="high">높은 시세순</option><option value="low">낮은 시세순</option></select></div>
       <div id="market-list" class="market-list"></div>
@@ -248,10 +250,22 @@
       <div class="guide-head"><h2 id="edit-title">아이템 수정</h2><button type="button" id="edit-close" class="text-button">닫기 ×</button></div>
       <p class="edit-note">저장 시 모든 방문자에게 실시간으로 반영됩니다. (Supabase 연동)</p>
       <label class="edit-field">아이템 이름<input id="edit-name" maxlength="80" required></label>
+      <label class="edit-field">카테고리
+        <select id="edit-category">
+          <option value="무기">무기</option>
+          <option value="스킬">스킬</option>
+          <option value="레이드 · 전리품">레이드 · 전리품</option>
+          <option value="재료">재료</option>
+          <option value="소모품 · 티켓">소모품 · 티켓</option>
+          <option value="게임패스 · 기타">게임패스 · 기타</option>
+          <option value="스킨">스킨</option>
+          <option value="기타">기타</option>
+        </select>
+      </label>
       <label class="edit-field">시세 (강방)<input id="edit-value" type="number" step="any" min="0" required></label>
       <label class="edit-field">설명<textarea id="edit-description" maxlength="2000" rows="5"></textarea></label>
       <p id="edit-message" role="status"></p>
-      <div class="guide-actions"><button type="button" id="edit-reset" class="text-button">원래대로</button><button type="submit" class="guide-add">이 브라우저에 저장</button></div>
+      <div class="guide-actions"><button type="button" id="edit-reset" class="text-button">원래대로</button><button type="submit" class="guide-add">공유 서버에 저장</button></div>
     </form>
   </dialog>
   <footer><span>비공식 제없알 팬 도구</span><strong>존 제작</strong></footer>
